@@ -16,6 +16,10 @@ import { createLeague } from './server/league.js';
 import { createPlayStats } from './server/play-stats.js';
 import { createFeedback } from './server/feedback.js';
 import { createInputQueue, ingest, takeNext, unpackInput, packInput, encodeSnapshot, PROTOCOL } from './shared/net.js';
+import { presenceInput, AFK_SEC } from './server/saltiz.js';
+// HEADS_TOKEN_SECRET — Saltiz weekly leagues (server/saltiz.js): unset = off (no Saltiz identity, no signed results).
+const SALTIZ_SECRET = process.env.HEADS_TOKEN_SECRET || '';
+const SALTIZ_AFK_TICKS = Math.round(AFK_SEC / C.TICK);
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3020);
@@ -139,7 +143,7 @@ const playStats = createPlayStats(store.db);
 const feedback = createFeedback();
 const roomStat = (what, code) => { try { playStats.room(what, code); } catch { /* the stats never stop the game */ } };
 const league = createLeague({ store, reg, send, startMatch: (room, opts) => startMatch(room, opts), createBot, createRoom, seat, leave,
-  dev: DEV_TOOLS, live: ARENA_LIVE, botAfter: QUEUE_BOT_MS, vsMs: ARENA_VS_MS, testScore: TEST_SCORE });
+  dev: DEV_TOOLS, live: ARENA_LIVE, botAfter: QUEUE_BOT_MS, vsMs: ARENA_VS_MS, testScore: TEST_SCORE, saltizSecret: SALTIZ_SECRET });
 setInterval(() => league.tick(), 250);
 const DEFAULT_CARD = { rarity: 'legendary', number: 3 };
 
@@ -212,6 +216,8 @@ function stepRoom(room, dt) {
         const packed = takeNext(member.queue);
         room.lastInput[i] = packed;
         inputs[i] = unpackInput(packed);
+        // Saltiz leagues: a held button on this tick is presence (only in an arena match between two players)
+        if (room.saltiz) presenceInput(room.saltiz.book, member.id, room.tick, packed, SALTIZ_AFK_TICKS);
       }
     }
     step(m, inputs);

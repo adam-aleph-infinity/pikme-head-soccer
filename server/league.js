@@ -16,9 +16,11 @@
 import * as A from '../shared/arena.js';
 import * as C from '../shared/constants.js';
 import * as T from '../shared/teams.js';
+import { verifyPlayToken, signResult, nextMatchId, presenceBook, presenceSeconds } from './saltiz.js';
 
 export function createLeague({ store, reg, send, startMatch, createBot, createRoom, seat, leave,
-  clock = Date.now, rnd = Math.random, botAfter = A.BOT_AFTER, firstBotAfter = A.FIRST_BOT_AFTER, vsMs = A.VS_MS, dev = false, live = false, testScore = null }) {
+  clock = Date.now, rnd = Math.random, botAfter = A.BOT_AFTER, firstBotAfter = A.FIRST_BOT_AFTER, vsMs = A.VS_MS, dev = false, live = false, testScore = null,
+  saltizSecret = '' }) {   // HEADS_TOKEN_SECRET: Saltiz weekly leagues (server/saltiz.js). '' = off: no identity, no results
   // `live` off (Idan, 2026-10-09, until the arenas are finished): the arena is PRACTICE — real
   // matches against other kids (or the CPU), but no trophies, no daily bonus, no road, no team
   // week. The profile says so and the client labels it "זירת אימון · הגביעים בקרוב".
@@ -62,6 +64,8 @@ export function createLeague({ store, reg, send, startMatch, createBot, createRo
 
   // ── WHO YOU ARE ──
   function hello(member, msg) {
+    // the Saltiz account behind this page (server/saltiz.js) — every hello decides it afresh; null = none
+    member.saltizId = saltizSecret ? verifyPlayToken(msg.saltiz, saltizSecret, clock()) : null;
     if (!T.isDeviceId(msg.id)) return;
     const t = now(), w = T.weekOf(t).id;
     const starter = Number.isInteger(msg.starter) && T.isTeam(msg.starter) ? msg.starter : null;
@@ -149,6 +153,9 @@ export function createLeague({ store, reg, send, startMatch, createBot, createRo
         return;
       }
       startMatch(room, { cards: ar.cards, names: ar.names, bots: [null, null], extra: { arena: { n: ar.arena, stage: ar.stage } } });
+      // Two players, refereed HERE: the one arena match Saltiz can verify. Its id and presence book (server.js stepRoom
+      // credits each held input) — read only at the final whistle, by over().
+      if (saltizSecret) room.saltiz = { mid: nextMatchId(), book: presenceBook(room.members.map((m) => m.id)) };
     }, vsMs);
   }
 
@@ -160,6 +167,17 @@ export function createLeague({ store, reg, send, startMatch, createBot, createRo
     const res = (i) => (score[i] > score[1 - i] ? 'win' : score[i] < score[1 - i] ? 'loss' : 'draw');
     const tell = [0, 1].filter((i) => ar.pids[i]).map((i) => settle(room, i, res(i), score, false));
     tell.forEach((f) => f());                      // both written before either is told (rank, totals)
+    // Saltiz weekly leagues: the final whistle of a match this server refereed (never `local` — the CPU on the phone —
+    // and never a forfeit, which ends in left()). One signed result per signed-in player, to that player alone.
+    if (!ar.local && room.saltiz && saltizSecret) {
+      for (const m of room.members) {
+        if (!m.saltizId) continue;
+        const i = m.index;
+        const receipt = signResult({ sub: m.saltizId, mid: room.saltiz.mid, result: res(i), gf: score[i], ga: score[1 - i],
+          dur: (room.tick || 0) * C.TICK, me: presenceSeconds(room.saltiz.book, m.id, C.TICK) }, saltizSecret, clock());
+        if (receipt) send(m.ws, { type: 'saltizResult', receipt });
+      }
+    }
     close(room);
   }
   // the end of a match played on the phone (vs the CPU): the score it reports, in the player's seat
