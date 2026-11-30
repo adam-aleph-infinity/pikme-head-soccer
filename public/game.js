@@ -220,6 +220,9 @@ let STARTER = loadStarter(STORE);
 let TEAM_REC = TEAM.loadTeamRec(STORE);
 const saveTeamRec = (r) => { TEAM_REC = r; TEAM.saveTeamRec(STORE, r); };
 const DEVICE = TEAM.deviceId(STORE);
+// SALTIZ WEEKLY LEAGUES (server/saltiz.js): the Saltiz account, injected by the app before this page boots
+// (window.PIKME_HEADS_TOKEN). Sent in every hello; none in a browser. Read once — the app sets it before any script runs.
+const SALTIZ_TOKEN = typeof window !== 'undefined' && typeof window.PIKME_HEADS_TOKEN === 'string' ? window.PIKME_HEADS_TOKEN : undefined;
 let PROFILE = null;
 
 const pick = {
@@ -465,7 +468,7 @@ function adoptStarter(n) {
 // THE LEAGUE (server/league.js): who this device is, the arena, the week's prize
 // ═══════════════════════════════════════════════════════════════════════════
 function sendHello() {
-  if (NET?.connected) NET.hello(pick.name || 'שחקן', pick.me, { id: DEVICE, starter: STARTER });
+  if (NET?.connected) NET.hello(pick.name || 'שחקן', pick.me, { id: DEVICE, starter: STARTER, saltiz: SALTIZ_TOKEN });
 }
 let ARENA_RES = null;                // the server's word on the arena match just played
 let FOUND_OPP = null;                // the arena opponent's trophies (analytics' match_start)
@@ -483,6 +486,11 @@ function onLeague(msg) {
     case 'found': FOUND_OPP = msg.opp?.trophies; AN.mmFound(); ARENA_UI.found(msg); break;
     case 'oppLeft': ARENA_UI.oppLeft(); break;
     case 'arenaResult': arenaResult(msg); break;
+    // Saltiz weekly leagues: the server's signed result of an arena match it refereed → the app, which relays it to Saltiz
+    // (pikme-server /handle-leagues/heads/result). Nothing on this page changes.
+    case 'saltizResult':
+      try { window.ReactNativeWebView?.postMessage(JSON.stringify({ type: 'heads-result', receipt: msg.receipt })); } catch { /* outside the app */ }
+      break;
     case 'road':
       if (msg.ok && msg.prize) { addPoints(msg.prize.points); MENU.toast(`+${msg.prize.points.toLocaleString('en-US')} נקודות סולטיז!`); }
       ARENA_UI.roadDone(msg);
@@ -1040,7 +1048,7 @@ function openLobby(mode, code) {
   paintHead($('#connFace'), pick.me.rarity, pick.me.number, $('#connFace').clientWidth || 40);
 
   const go = () => {
-    n.hello(pick.name || 'שחקן', pick.me, { id: DEVICE, starter: STARTER });
+    n.hello(pick.name || 'שחקן', pick.me, { id: DEVICE, starter: STARTER, saltiz: SALTIZ_TOKEN });
     if (mode === 'host') n.create();
     else if (code) n.join(code);
   };

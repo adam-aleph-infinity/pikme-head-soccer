@@ -22,7 +22,7 @@ const REDUNDANCY = 6;           // frames re-sent per packet, so one lost packet
 // THE ARENA AND THE TEAMS (server/league.js) speak on the same socket: their messages go to
 // onLeague, and onOpen says hello again after every (re)connect, so the server always knows who
 // this device is.
-const LEAGUE = new Set(['profile', 'queued', 'found', 'oppLeft', 'arenaResult', 'road', 'switched', 'prize']);
+const LEAGUE = new Set(['profile', 'queued', 'found', 'oppLeft', 'arenaResult', 'road', 'switched', 'prize', 'saltizResult']);
 
 export function createNet({ onRoom, onStart, onOver, onError, onStatus, onOpponentLeft, onOnline, onOpen, onLeague }) {
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
